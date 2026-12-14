@@ -363,6 +363,46 @@ func TestKeyConstructorsRedactionAndImmutability(t *testing.T) {
 			t.Fatalf("fmt.Sprintf(%q, nilV) returned empty string", verb)
 		}
 	}
+
+	// Diagnostic bad-verb paths (%p, %w on value) and enclosing structs with an
+	// unexported Verifier value field must never disclose key bytes in ASCII,
+	// decimal, or hex form.
+	markerKey := []byte("SYNTH_KEY_MARKER")
+	mv, err := webhooks.NewFromRawKey(markerKey)
+	if err != nil {
+		t.Fatalf("NewFromRawKey marker: %v", err)
+	}
+	type enclosing struct {
+		verifier webhooks.Verifier
+	}
+	wrapped := enclosing{verifier: *mv}
+	var wrappedLog bytes.Buffer
+	slog.New(slog.NewTextHandler(&wrappedLog, nil)).Info("wrapped", "holder", wrapped)
+
+	leaks := []string{
+		string(markerKey),
+		"SYNTH",
+		"83 89 78 84 72", // decimal bytes of "SYNTH"
+		"53594e5448",     // lowercase hex of "SYNTH"
+		"53594E5448",     // uppercase hex of "SYNTH"
+	}
+	verbP, verbW, verbX := "%p", "%w", "%x"
+	diagnosticOutputs := map[string]string{
+		"val %p":         fmt.Sprintf(verbP, *mv),
+		"val %w":         fmt.Sprintf(verbW, *mv),
+		"enclosing %v":   fmt.Sprintf("%v", wrapped),
+		"enclosing %+v":  fmt.Sprintf("%+v", wrapped),
+		"enclosing %#v":  fmt.Sprintf("%#v", wrapped),
+		"enclosing %x":   fmt.Sprintf(verbX, wrapped),
+		"enclosing slog": wrappedLog.String(),
+	}
+	for label, out := range diagnosticOutputs {
+		for _, needle := range leaks {
+			if strings.Contains(out, needle) {
+				t.Fatalf("%s leaked key material (%q): %s", label, needle, out)
+			}
+		}
+	}
 }
 
 func TestNilAndZeroVerifierFailClosed(t *testing.T) {

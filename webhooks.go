@@ -43,16 +43,20 @@ var (
 	ErrSignatureMismatch = errors.New("webhooks: webhook signature mismatch")
 )
 
+type secretKey struct {
+	raw []byte
+}
+
 // Verifier signs and verifies Standard Webhooks v1 messages for a single
 // endpoint's symmetric HMAC-SHA256 key.
 //
 // A Verifier is immutable after construction and safe for concurrent use by
-// multiple goroutines. Formatting methods ([Verifier.Format],
-// [Verifier.String], [Verifier.GoString], and [Verifier.LogValue]) use value
-// receivers and omit secret key material for both values and pointers across
-// all fmt verbs and slog handlers.
+// multiple goroutines. Secret key material is stored behind an unexported
+// pointer and omitted by [Verifier.Format], [Verifier.String],
+// [Verifier.GoString], and [Verifier.LogValue] for both values and pointers,
+// including fmt diagnostic verbs and nested unexported struct fields.
 type Verifier struct {
-	key           []byte
+	secret        *secretKey
 	toleranceSecs uint64
 }
 
@@ -84,14 +88,14 @@ func NewFromRawKey(key []byte) (*Verifier, error) {
 		return nil, ErrInvalidSecret
 	}
 	return &Verifier{
-		key:           bytes.Clone(key),
+		secret:        &secretKey{raw: bytes.Clone(key)},
 		toleranceSecs: DefaultToleranceSecs,
 	}, nil
 }
 
 // Valid reports whether v is non-nil and holds a configured nonempty signing key.
 func (v *Verifier) Valid() bool {
-	return v != nil && len(v.key) > 0
+	return v != nil && v.secret != nil && len(v.secret.raw) > 0
 }
 
 // WithToleranceSecs returns a copy of v with the inclusive timestamp tolerance,
@@ -103,8 +107,12 @@ func (v *Verifier) WithToleranceSecs(secs uint64) *Verifier {
 	if v == nil {
 		return nil
 	}
+	var cloned *secretKey
+	if v.secret != nil {
+		cloned = &secretKey{raw: bytes.Clone(v.secret.raw)}
+	}
 	return &Verifier{
-		key:           bytes.Clone(v.key),
+		secret:        cloned,
 		toleranceSecs: secs,
 	}
 }
@@ -199,7 +207,7 @@ func (v *Verifier) Verify(id, timestamp, signatures string, body []byte, nowUnix
 }
 
 func (v *Verifier) encodedMAC(id, timestamp string, body []byte) string {
-	mac := hmac.New(sha256.New, v.key)
+	mac := hmac.New(sha256.New, v.secret.raw)
 	_, _ = mac.Write([]byte(id))
 	_, _ = mac.Write([]byte{'.'})
 	_, _ = mac.Write([]byte(timestamp))
