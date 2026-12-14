@@ -474,9 +474,9 @@ func TestDefaultGlobalStackJSONAndFormSpoofing(t *testing.T) {
 }
 
 type clockAdvancingBody struct {
-	data    []byte
-	read    bool
-	onRead  func()
+	data   []byte
+	read   bool
+	onRead func()
 }
 
 func (b *clockAdvancingBody) Read(p []byte) (int, error) {
