@@ -16,7 +16,7 @@ text = "Evaluates every space-separated `v1,` entry in a single signature header
 
 [[feature]]
 title = "Bounded Laravel for Go middleware"
-text = "Attach `laravelwebhooks.New(verifier)` per route to buffer up to a configurable byte cap (1 MiB default), reject duplicate verification headers, trailers, and invalid requests with 401/413/400, and expose `VerifiedID(r)` to the handler."
+text = "Attach `laravelwebhooks.New(verifier)` per route to buffer up to a configurable byte cap (1 MiB default), reject duplicate verification headers, announced trailers, and invalid requests with 401/413/400, and expose `VerifiedID(r)` to the handler."
 
 [[example]]
 title = "Sign and verify a payload"

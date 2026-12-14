@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -46,8 +47,10 @@ var (
 // endpoint's symmetric HMAC-SHA256 key.
 //
 // A Verifier is immutable after construction and safe for concurrent use by
-// multiple goroutines. Formatting methods ([Verifier.String],
-// [Verifier.GoString], and [Verifier.LogValue]) omit secret key material.
+// multiple goroutines. Formatting methods ([Verifier.Format],
+// [Verifier.String], [Verifier.GoString], and [Verifier.LogValue]) use value
+// receivers and omit secret key material for both values and pointers across
+// all fmt verbs and slog handlers.
 type Verifier struct {
 	key           []byte
 	toleranceSecs uint64
@@ -86,6 +89,11 @@ func NewFromRawKey(key []byte) (*Verifier, error) {
 	}, nil
 }
 
+// Valid reports whether v is non-nil and holds a configured nonempty signing key.
+func (v *Verifier) Valid() bool {
+	return v != nil && len(v.key) > 0
+}
+
 // WithToleranceSecs returns a copy of v with the inclusive timestamp tolerance,
 // in seconds, applied to both past and future timestamps.
 //
@@ -110,26 +118,28 @@ func (v *Verifier) ToleranceSecs() uint64 {
 }
 
 // String formats v without exposing key material.
-func (v *Verifier) String() string {
-	if v == nil {
-		return "<nil>"
-	}
+func (v Verifier) String() string {
 	return fmt.Sprintf("Verifier{toleranceSecs: %d}", v.toleranceSecs)
 }
 
 // GoString formats v for %#v without exposing key material.
-func (v *Verifier) GoString() string {
-	if v == nil {
-		return "(*webhooks.Verifier)(nil)"
-	}
+func (v Verifier) GoString() string {
 	return fmt.Sprintf("webhooks.Verifier{toleranceSecs: %d}", v.toleranceSecs)
 }
 
-// LogValue implements [slog.LogValuer] so structured logs never record key bytes.
-func (v *Verifier) LogValue() slog.Value {
-	if v == nil {
-		return slog.StringValue("<nil>")
+// Format implements [fmt.Formatter] so every fmt verb (including %+v, %#v, %x,
+// and %d) on both Verifier values and *Verifier pointers omits key material.
+func (v Verifier) Format(f fmt.State, verb rune) {
+	if verb == 'v' && f.Flag('#') {
+		_, _ = io.WriteString(f, v.GoString())
+		return
 	}
+	_, _ = io.WriteString(f, v.String())
+}
+
+// LogValue implements [slog.LogValuer] so structured logs never record key bytes
+// for either Verifier values or *Verifier pointers.
+func (v Verifier) LogValue() slog.Value {
 	return slog.GroupValue(slog.Uint64("tolerance_secs", v.toleranceSecs))
 }
 
@@ -140,7 +150,7 @@ func (v *Verifier) LogValue() slog.Value {
 // The message ID must be nonempty visible ASCII (0x21-0x7E) excluding periods
 // and commas.
 func (v *Verifier) Sign(id string, timestamp int64, body []byte) (string, error) {
-	if v == nil || len(v.key) == 0 {
+	if !v.Valid() {
 		return "", ErrInvalidSecret
 	}
 	if !isValidID(id) {
@@ -156,10 +166,10 @@ func (v *Verifier) Sign(id string, timestamp int64, body []byte) (string, error)
 // The timestamp must be decimal with an optional leading minus and fit in an
 // int64. Pass the original webhook-timestamp header value verbatim: leading
 // zeroes, if present, are part of the signed input. Unknown signature versions
-// are ignored, and every v1, entry is checked in constant time. Callers
-// extracting values from an HTTP request must enforce header uniqueness.
+// are ignored, and every v1, entry is checked in constant time before deciding.
+// Callers extracting values from an HTTP request must enforce header uniqueness.
 func (v *Verifier) Verify(id, timestamp, signatures string, body []byte, nowUnixSecs int64) error {
-	if v == nil || len(v.key) == 0 {
+	if !v.Valid() {
 		return ErrInvalidSecret
 	}
 	if !isValidID(id) {

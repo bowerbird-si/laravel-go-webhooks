@@ -76,8 +76,8 @@ Under Laravel for Go v0.3's default global middleware stack, `middleware.SpoofMe
 | Buffered request body limit | 1 MiB | `(*laravelwebhooks.VerifyWebhook).WithMaxBodyBytes` |
 | Clock source for route middleware | `time.Now` | `(*laravelwebhooks.VerifyWebhook).WithClock` |
 
-If you raise `WithMaxBodyBytes` above Laravel's default route body limit (2 MiB), raise the route's `Limits(web.Limits{Body: ...})` to match so the framework does not reject the payload first.
+Laravel for Go v0.3 applies `Limits.Body` (2 MiB default) to non-multipart requests and `Limits.Uploads` (16 MiB default) to multipart requests. If you raise `WithMaxBodyBytes` above those framework defaults, raise the route's matching `Limits` field (`web.Limits{Body: ...}` or `web.Limits{Uploads: ...}`) so the framework does not reject the payload first.
 
-Send one physical header each for `webhook-id`, `webhook-timestamp`, and `webhook-signature`. During key rotation, send space-separated signatures in a single `webhook-signature` header. The middleware returns an empty `401` on failed authentication, `413` above the byte cap, `400` on unreadable bodies, HTTP trailers, or empty multipart bodies, and `500` if the middleware is misconfigured or the clock returns a pre-epoch timestamp.
+Send one physical header each for `webhook-id`, `webhook-timestamp`, and `webhook-signature`. During key rotation, send space-separated signatures in a single `webhook-signature` header. The middleware returns an empty `401` on failed authentication, `413` above the byte cap, `400` on unreadable bodies, announced or Laravel-visible HTTP trailers, or empty multipart bodies, and `500` if the middleware is misconfigured or the clock returns a pre-epoch timestamp.
 
 Read the [cookbook](cookbook.md) for key rotation and idempotent delivery handling, or see [Differences from the Rust package](differences-from-rust.md).

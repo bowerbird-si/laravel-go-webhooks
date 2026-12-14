@@ -309,24 +309,67 @@ func TestKeyConstructorsRedactionAndImmutability(t *testing.T) {
 		}
 	}
 
-	// Formatting and structured logging must never expose key material.
+	// Formatting and structured logging must emit exact safe text for both
+	// pointers and copied values across all verbs (including numeric verbs).
 	v := testEndpoint(t)
-	if got := fmt.Sprint(v); got != "Verifier{toleranceSecs: 300}" {
-		t.Fatalf("fmt.Sprint(v) = %q", got)
+	vVal := *v
+	const wantStr = "Verifier{toleranceSecs: 300}"
+	const wantGoStr = "webhooks.Verifier{toleranceSecs: 300}"
+
+	for _, tc := range []struct {
+		name string
+		got  string
+		want string
+	}{
+		{"ptr %v", fmt.Sprintf("%v", v), wantStr},
+		{"val %v", fmt.Sprintf("%v", vVal), wantStr},
+		{"ptr %+v", fmt.Sprintf("%+v", v), wantStr},
+		{"val %+v", fmt.Sprintf("%+v", vVal), wantStr},
+		{"ptr %s", fmt.Sprintf("%s", v), wantStr},
+		{"val %s", fmt.Sprintf("%s", vVal), wantStr},
+		{"ptr %#v", fmt.Sprintf("%#v", v), wantGoStr},
+		{"val %#v", fmt.Sprintf("%#v", vVal), wantGoStr},
+		{"ptr %x", fmt.Sprintf("%x", v), wantStr},
+		{"val %x", fmt.Sprintf("%x", vVal), wantStr},
+		{"ptr %X", fmt.Sprintf("%X", v), wantStr},
+		{"val %X", fmt.Sprintf("%X", vVal), wantStr},
+		{"ptr %d", fmt.Sprintf("%d", v), wantStr},
+		{"val %d", fmt.Sprintf("%d", vVal), wantStr},
+	} {
+		if tc.got != tc.want {
+			t.Fatalf("%s = %q, want %q", tc.name, tc.got, tc.want)
+		}
 	}
-	if got := fmt.Sprintf("%#v", v); got != "webhooks.Verifier{toleranceSecs: 300}" {
-		t.Fatalf("fmt.Sprintf(%%#v, v) = %q", got)
-	}
+
 	var logBuf bytes.Buffer
-	logger := slog.New(slog.NewTextHandler(&logBuf, nil))
-	logger.Info("configured", "verifier", v)
-	if strings.Contains(logBuf.String(), string(testKey)) {
-		t.Fatalf("slog output leaked key material: %s", logBuf.String())
+	logger := slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{
+		ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
+			if a.Key == slog.TimeKey {
+				return slog.Attr{}
+			}
+			return a
+		},
+	}))
+	logger.Info("configured", "ptr", v, "val", vVal)
+	const wantLog = "level=INFO msg=configured ptr.tolerance_secs=300 val.tolerance_secs=300\n"
+	if got := logBuf.String(); got != wantLog {
+		t.Fatalf("slog output = %q, want %q", got, wantLog)
+	}
+
+	// Nil pointer formatting must not panic or leak.
+	var nilV *webhooks.Verifier
+	for _, verb := range []string{"%v", "%+v", "%#v", "%x", "%d"} {
+		if got := fmt.Sprintf(verb, nilV); got == "" {
+			t.Fatalf("fmt.Sprintf(%q, nilV) returned empty string", verb)
+		}
 	}
 }
 
 func TestNilAndZeroVerifierFailClosed(t *testing.T) {
 	var nilVerifier *webhooks.Verifier
+	if nilVerifier.Valid() {
+		t.Fatal("nil Valid() must be false")
+	}
 	if nilVerifier.WithToleranceSecs(10) != nil {
 		t.Fatal("nil WithToleranceSecs must return nil")
 	}
@@ -341,6 +384,9 @@ func TestNilAndZeroVerifierFailClosed(t *testing.T) {
 	}
 
 	var zero webhooks.Verifier
+	if zero.Valid() {
+		t.Fatal("zero Valid() must be false")
+	}
 	if _, err := zero.Sign(testID, testNow, testBody); !errors.Is(err, webhooks.ErrInvalidSecret) {
 		t.Fatalf("zero Sign = %v, want ErrInvalidSecret", err)
 	}

@@ -58,8 +58,9 @@ func VerifiedID(ctx context.Context) (string, bool) {
 // success, the downstream request receives the exact verified body bytes and
 // the authenticated ID accessible through [VerifiedID]. Rejected requests
 // receive an empty response with status 401 (authentication failure), 413
-// (body exceeds cap), 400 (unreadable body, HTTP trailers, or empty multipart
-// body), or 500 (invalid middleware configuration or pre-epoch clock).
+// (body exceeds cap), 400 (unreadable body, announced or Laravel-visible HTTP
+// trailers, or empty multipart body), or 500 (invalid middleware configuration
+// or pre-epoch clock).
 type VerifyWebhook struct {
 	verifier     *webhooks.Verifier
 	maxBodyBytes int64
@@ -80,8 +81,11 @@ func New(verifier *webhooks.Verifier) *VerifyWebhook {
 // bytes. A zero cap permits only an empty body. A negative cap causes the
 // middleware to fail closed with 500 Internal Server Error.
 //
-// If bytes exceeds Laravel's route Limits.Body (2 MiB by default), raise the
-// route's Limits accordingly so the framework does not reject the body first.
+// Laravel for Go v0.3 applies Limits.Body (2 MiB default) to non-multipart
+// requests and Limits.Uploads (16 MiB default) to multipart requests before or
+// while the body is read. If you raise bytes above those defaults, raise the
+// route's matching Limits field so the framework does not reject the request
+// first.
 func (m *VerifyWebhook) WithMaxBodyBytes(bytes int64) *VerifyWebhook {
 	if m == nil {
 		return nil
@@ -118,26 +122,28 @@ func (m *VerifyWebhook) MaxBodyBytes() int64 {
 }
 
 // String formats m without exposing secret key material.
-func (m *VerifyWebhook) String() string {
-	if m == nil {
-		return "<nil>"
-	}
+func (m VerifyWebhook) String() string {
 	return fmt.Sprintf("VerifyWebhook{maxBodyBytes: %d, verifier: %v}", m.maxBodyBytes, m.verifier)
 }
 
 // GoString formats m for %#v without exposing secret key material.
-func (m *VerifyWebhook) GoString() string {
-	if m == nil {
-		return "(*laravelwebhooks.VerifyWebhook)(nil)"
-	}
+func (m VerifyWebhook) GoString() string {
 	return fmt.Sprintf("laravelwebhooks.VerifyWebhook{maxBodyBytes: %d, verifier: %#v}", m.maxBodyBytes, m.verifier)
 }
 
-// LogValue implements [slog.LogValuer] so structured logs never record key bytes.
-func (m *VerifyWebhook) LogValue() slog.Value {
-	if m == nil {
-		return slog.StringValue("<nil>")
+// Format implements [fmt.Formatter] so every fmt verb on both VerifyWebhook
+// values and *VerifyWebhook pointers omits secret key material.
+func (m VerifyWebhook) Format(f fmt.State, verb rune) {
+	if verb == 'v' && f.Flag('#') {
+		_, _ = io.WriteString(f, m.GoString())
+		return
 	}
+	_, _ = io.WriteString(f, m.String())
+}
+
+// LogValue implements [slog.LogValuer] so structured logs never record key bytes
+// for either VerifyWebhook values or *VerifyWebhook pointers.
+func (m VerifyWebhook) LogValue() slog.Value {
 	return slog.GroupValue(
 		slog.Int64("max_body_bytes", m.maxBodyBytes),
 		slog.Any("verifier", m.verifier),
@@ -146,7 +152,7 @@ func (m *VerifyWebhook) LogValue() slog.Value {
 
 // Handle implements [web.Middleware].
 func (m *VerifyWebhook) Handle(r *web.Request, next web.Next) *web.Response {
-	if m == nil || m.verifier == nil || m.maxBodyBytes < 0 || r == nil || r.Request == nil {
+	if m == nil || !m.verifier.Valid() || m.maxBodyBytes < 0 || r == nil || r.Request == nil {
 		return emptyStatus(http.StatusInternalServerError)
 	}
 
@@ -168,7 +174,9 @@ func (m *VerifyWebhook) Handle(r *web.Request, next web.Next) *web.Response {
 		return emptyStatus(status)
 	}
 
-	// Reject requests carrying HTTP trailers (announced or received).
+	// Reject requests carrying announced or Laravel-visible HTTP trailers.
+	// Note: Go's net/http HTTP/2 server exposes only predeclared Trailer fields,
+	// and Laravel's request copy does not receive unannounced HTTP/1.1 trailers.
 	if len(r.Trailer) > 0 || hasHeaderFold(r.Header, "Trailer") {
 		return emptyStatus(http.StatusBadRequest)
 	}
@@ -213,7 +221,7 @@ func singleHeader(headers http.Header, name string) (string, bool) {
 	var found string
 	count := 0
 	for k, vals := range headers {
-		if !strings.EqualFold(k, name) {
+		if !asciiEqualFold(k, name) {
 			continue
 		}
 		for _, v := range vals {
@@ -232,11 +240,36 @@ func singleHeader(headers http.Header, name string) (string, bool) {
 
 func hasHeaderFold(headers http.Header, name string) bool {
 	for k, vals := range headers {
-		if strings.EqualFold(k, name) && len(vals) > 0 {
+		if asciiEqualFold(k, name) && len(vals) > 0 {
 			return true
 		}
 	}
 	return false
+}
+
+// asciiEqualFold compares HTTP field names using strict ASCII case folding so
+// non-ASCII Unicode fold equivalences (such as U+212A) never match ASCII names.
+func asciiEqualFold(a, b string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := 0; i < len(a); i++ {
+		ca := a[i]
+		cb := b[i]
+		if ca == cb {
+			continue
+		}
+		if ca >= 'A' && ca <= 'Z' {
+			ca += 'a' - 'A'
+		}
+		if cb >= 'A' && cb <= 'Z' {
+			cb += 'a' - 'A'
+		}
+		if ca != cb {
+			return false
+		}
+	}
+	return true
 }
 
 func isHeaderASCII(value string) bool {
@@ -251,12 +284,12 @@ func isHeaderASCII(value string) bool {
 
 func isMultipart(headers http.Header) bool {
 	for k, vals := range headers {
-		if !strings.EqualFold(k, "Content-Type") {
+		if !asciiEqualFold(k, "Content-Type") {
 			continue
 		}
 		for _, v := range vals {
 			mediaType, _, _ := strings.Cut(v, ";")
-			if strings.EqualFold(strings.TrimSpace(mediaType), "multipart/form-data") {
+			if asciiEqualFold(strings.TrimSpace(mediaType), "multipart/form-data") {
 				return true
 			}
 		}
