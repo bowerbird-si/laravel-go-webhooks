@@ -1,0 +1,6 @@
+go test fuzz v1
+string("msg.dot")
+string("1750000000")
+string("v1,bad")
+[]byte("")
+int64(1750000000)

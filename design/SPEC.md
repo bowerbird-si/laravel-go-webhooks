@@ -1,27 +1,32 @@
-# laravel-go-webhooks: specification
+# Standard Webhooks
 
-The authority on what laravel-go-webhooks does. Change it in the same pull request as the behaviour.
+This package implements symmetric Standard Webhooks v1 signing and verification for Go and Laravel for Go. Use it to sign outgoing payloads or verify incoming requests before handling their events.
 
-## Purpose
+## Wire contract
 
-Sign and verify Standard Webhooks for Laravel for Go.
+- Sign the message ID, decimal Unix timestamp in seconds, and raw body with HMAC-SHA256. Separate the fields with periods (`<id>.<timestamp>.<body>`) and encode the MAC as a standard padded Base64 `v1,` entry.
+- Validate the ID and timestamp before computing the MAC. The ID must be nonempty visible ASCII excluding periods and commas. Verification authenticates the timestamp header string as received (including leading zeroes if present).
+- Construct a verifier from a `whsec_` Base64 secret (`NewFromSerializedSecret`) or explicit raw key bytes (`NewFromRawKey`). Reject empty keys, non-canonical or unpadded Base64, and any whitespace. Redact secret material in `fmt` (`String`, `GoString`) and `slog` (`LogValue`) output.
+- Compare MACs in constant time without short-circuiting across space-delimited `v1,` entries in `webhook-signature`, ignoring unknown signature versions so a sender can rotate keys.
+- Use a 300-second freshness tolerance by default in both past and future directions (`DefaultToleranceSecs`), computed without signed-integer overflow across the full `int64` range. The caller supplies the current Unix time in seconds to the core `Verify` API.
 
-Who it is for, and what it does not do.
+## Package layout
 
-## Public API
+- Root package `webhooks` (`github.com/bowerbird-si/laravel-go-webhooks`): framework-free standard-library-only core (`Verifier`, `NewFromSerializedSecret`, `NewFromRawKey`, `Sign`, `Verify`, sentinel errors, and header name constants).
+- Subpackage `laravelwebhooks` (`github.com/bowerbird-si/laravel-go-webhooks/laravelwebhooks`): Laravel for Go `web.Middleware` (`VerifyWebhook`, `New`, `WithMaxBodyBytes`, `WithClock`, `VerifiedID`, `DefaultMaxBodyBytes`).
 
-Each part of the API, with an example.
+## Laravel route middleware
 
-## Configuration
+Configure one verifier per endpoint key and attach `laravelwebhooks.New(verifier)` to routes receiving webhooks (typically `Routes.Bare` or `Routes.API` so CSRF middleware does not reject external deliveries). The middleware:
 
-Each option, its type and its default.
+1. Requires exactly one physical header value (case-insensitive across `r.Header`) for each of `webhook-id`, `webhook-timestamp`, and `webhook-signature`, with valid HTTP header ASCII bytes.
+2. Reads the request body up to a bounded byte cap (`DefaultMaxBodyBytes`, 1 MiB by default; 0 permits only an empty body), closing the original body and rejecting upstream or local limit overflows with `413 Request Entity Too Large` and read errors, HTTP trailers, or empty `multipart/form-data` bodies with `400 Bad Request`.
+3. Samples the clock after collecting the body (failing closed with `500 Internal Server Error` if the clock returns a pre-epoch timestamp or the middleware is misconfigured with a nil verifier or negative cap).
+4. Verifies the signature against the exact buffered bytes, returning `401 Unauthorized` on failure before calling the handler.
+5. Restores `r.Body` (and `r.GetBody`/`r.ContentLength`) with the exact verified bytes and stores the authenticated message ID on the request context (`laravelwebhooks.VerifiedID(r)`).
 
-## Behaviour at the edges
+See [the quick start](../example_test.go) for core signing and verification and [the Laravel route example](../laravelwebhooks/example_test.go) plus [Getting started](../docs/getting-started.md) for route setup.
 
-Errors, empty input, limits, concurrency.
+## Scope
 
-## Out of scope
-
-## Borrowed behaviour
-
-If the package follows another project (a template language, a protocol), which version, and how far.
+The package handles symmetric v1 signatures. Applications own delivery and retry scheduling, durable idempotency, payload parsing, and authorization for the verified event.

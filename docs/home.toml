@@ -1,0 +1,69 @@
+tagline = "Sign and verify Standard Webhooks v1 requests in Go and Laravel for Go."
+lead = "HMAC-SHA256 signing and constant-time verification for Standard Webhooks v1 in a stdlib-only core package, paired with bounded-body Laravel for Go route middleware."
+install = "go get github.com/bowerbird-si/laravel-go-webhooks"
+
+[[feature]]
+title = "Standard Webhooks v1"
+text = "Signs the message ID, timestamp, and raw body with HMAC-SHA256 to produce a `v1,` signature header value, and verifies incoming headers in constant time against the published v1 interoperability vector."
+
+[[feature]]
+title = "Explicit secret constructors"
+text = "Load strict padded `whsec_` Base64 secrets with `NewFromSerializedSecret` or raw bytes with `NewFromRawKey`. Empty keys are rejected, caller slices are cloned, and secret material is omitted from `fmt` and `slog` output."
+
+[[feature]]
+title = "Key rotation and timestamp tolerance"
+text = "Evaluates every space-separated `v1,` entry in a single signature header without short-circuiting while ignoring unknown versions, with an overflow-safe freshness window defaulting to 300 seconds in either direction."
+
+[[feature]]
+title = "Bounded Laravel for Go middleware"
+text = "Attach `laravelwebhooks.New(verifier)` per route to buffer up to a configurable byte cap (1 MiB default), reject duplicate verification headers, trailers, and invalid requests with 401/413/400, and expose `VerifiedID(r)` to the handler."
+
+[[example]]
+title = "Sign and verify a payload"
+text = "Sign a delivery with a `whsec_` key and verify its signature against the exact raw bytes."
+lang = "go"
+code = """
+endpoint, err := webhooks.NewFromSerializedSecret(
+	"whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw",
+)
+if err != nil {
+	return err
+}
+
+id := "msg_example"
+var timestamp int64 = 1_750_000_000
+payload := []byte(`{"type":"order.created"}`)
+
+signature, err := endpoint.Sign(id, timestamp, payload)
+if err != nil {
+	return err
+}
+
+err = endpoint.Verify(id, strconv.FormatInt(timestamp, 10), signature, payload, timestamp+10)
+"""
+
+[[example]]
+title = "Protect a Laravel for Go route"
+text = "Attach `laravelwebhooks.New` to a route and read `laravelwebhooks.VerifiedID(r)` inside the handler for idempotency."
+lang = "go"
+code = """
+verifier, err := webhooks.NewFromSerializedSecret(secret)
+if err != nil {
+	return err
+}
+
+opts := laravel.Options{
+	Routes: laravel.Routes{
+		Bare: func(route *routing.Router, _ *config.Config) {
+			route.Post("/webhooks/orders", func(r *web.Request) *web.Response {
+				id, ok := laravelwebhooks.VerifiedID(r)
+				if !ok {
+					return web.NoContent().WithStatus(http.StatusUnauthorized)
+				}
+				_ = id
+				return web.NoContent()
+			}).Middleware(laravelwebhooks.New(verifier))
+		},
+	},
+}
+"""

@@ -1,0 +1,6 @@
+go test fuzz v1
+string("msg_fuzz")
+string("-9223372036854775808")
+string("v1,bad")
+[]byte("x")
+int64(9223372036854775807)

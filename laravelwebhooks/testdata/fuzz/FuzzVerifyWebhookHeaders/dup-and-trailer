@@ -1,0 +1,7 @@
+go test fuzz v1
+string("msg_fuzz")
+string("1750000000")
+string("v1,invalid")
+string("application/json")
+[]byte("x")
+byte(6)
