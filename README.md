@@ -49,7 +49,7 @@ The same code is in [`example_test.go`](example_test.go); CI compiles and runs i
 
 ## Installation and configuration
 
-Import `github.com/bowerbird-si/laravel-go-webhooks` for framework-free signing and verification (Go standard library only). Import `github.com/bowerbird-si/laravel-go-webhooks/laravelwebhooks` to attach `VerifyWebhook` route middleware in Laravel for Go v0.3.
+Import `github.com/bowerbird-si/laravel-go-webhooks` for framework-free signing and verification (Go standard library only). Import `github.com/bowerbird-si/laravel-go-webhooks/laravelwebhooks` to attach `VerifyWebhook` route middleware in Laravel for Go v0.4.
 
 Read [Getting started](docs/getting-started.md) for route setup, body limits, and error responses.
 
@@ -58,7 +58,7 @@ Read [Getting started](docs/getting-started.md) for route setup, body limits, an
 <!-- kit:compatibility -->
 | Module | Framework | Lowest supported | Latest tested | Go |
 | --- | --- | --- | --- | --- |
-| `github.com/bowerbird-si/laravel-go-webhooks` | `go.laravel.com` v0.3.0 | v0.3.0 | v0.3.0 | 1.27 |
+| `github.com/bowerbird-si/laravel-go-webhooks` | `go.laravel.com` v0.4.0 | v0.4.0 | v0.4.0 | 1.27 |
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->

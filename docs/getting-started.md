@@ -4,7 +4,7 @@ Install the module, sign and verify a raw payload, and attach route middleware t
 
 ## Install
 
-Use Go 1.27 or later. The root `webhooks` package depends only on the Go standard library; the `laravelwebhooks` subpackage targets Laravel for Go v0.3.
+Use Go 1.27 or later. The root `webhooks` package depends only on the Go standard library; the `laravelwebhooks` subpackage targets Laravel for Go v0.4.
 
 ```shellscript
 go get github.com/bowerbird-si/laravel-go-webhooks
@@ -68,7 +68,7 @@ laravel.Options{
 
 On success, the middleware restores `r.Body` with the exact verified bytes so downstream handlers can read `r.Body` or decode JSON with `r.JSON[T]()`, and attaches the authenticated `webhook-id` to the request context for `laravelwebhooks.VerifiedID(r)`.
 
-Under Laravel for Go v0.3's default global middleware stack, `middleware.SpoofMethods` inspects `POST` requests with `X-HTTP-Method-Override`, a `_method` query parameter, or a `_method` field in `application/x-www-form-urlencoded` or `multipart/form-data` bodies before routing runs. For `application/json` (the Standard Webhooks wire format) without method-override headers or query parameters, `SpoofMethods` leaves the request untouched. If your application must accept signed form deliveries that may carry `_method`, remove `middleware.SpoofMethods{}` in `laravel.Options.Middleware`.
+Under Laravel for Go v0.4's default global middleware stack, `middleware.SpoofMethods` inspects `POST` requests with `X-HTTP-Method-Override`, a `_method` query parameter, or a `_method` field in `application/x-www-form-urlencoded` or `multipart/form-data` bodies before routing runs. For `application/json` (the Standard Webhooks wire format) without method-override headers or query parameters, `SpoofMethods` leaves the request untouched. If your application must accept signed form deliveries that may carry `_method`, remove `middleware.SpoofMethods{}` in `laravel.Options.Middleware`.
 
 | Setting | Default | Method |
 | --- | --- | --- |
@@ -76,7 +76,7 @@ Under Laravel for Go v0.3's default global middleware stack, `middleware.SpoofMe
 | Buffered request body limit | 1 MiB | `(*laravelwebhooks.VerifyWebhook).WithMaxBodyBytes` |
 | Clock source for route middleware | `time.Now` | `(*laravelwebhooks.VerifyWebhook).WithClock` |
 
-Laravel for Go v0.3 applies `Limits.Body` (2 MiB default) to non-multipart requests and `Limits.Uploads` (16 MiB default) to multipart requests. If you raise `WithMaxBodyBytes` above those framework defaults, raise the route's matching `Limits` field (`web.Limits{Body: ...}` or `web.Limits{Uploads: ...}`) so the framework does not reject the payload first.
+Laravel for Go v0.4 applies `Limits.Body` (2 MiB default) to non-multipart requests and `Limits.Uploads` (16 MiB default) to multipart requests. If you raise `WithMaxBodyBytes` above those framework defaults, raise the route's matching `Limits` field (`web.Limits{Body: ...}` or `web.Limits{Uploads: ...}`) so the framework does not reject the payload first.
 
 Send one physical header each for `webhook-id`, `webhook-timestamp`, and `webhook-signature`. During key rotation, send space-separated signatures in a single `webhook-signature` header. The middleware returns an empty `401` on failed authentication, `413` above the byte cap, `400` on unreadable bodies, announced or Laravel-visible HTTP trailers, or empty multipart bodies, and `500` if the middleware is misconfigured or the clock returns a pre-epoch timestamp.
 
