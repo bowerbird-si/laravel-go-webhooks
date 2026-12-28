@@ -459,7 +459,7 @@ func TestDefaultGlobalStackJSONAndFormSpoofing(t *testing.T) {
 		t.Fatalf("calls = %d, want 1", rc.calls.Load())
 	}
 
-	// Under Laravel for Go v0.3's default global SpoofMethods middleware,
+	// Under Laravel for Go v0.7's default global SpoofMethods middleware,
 	// a form-encoded POST with _method=DELETE rewrites r.Method before routing.
 	formBody := []byte("_method=DELETE&event=order.created")
 	formReq := signedRequest(t, testPath, testKey, formBody, bytes.NewReader(formBody))

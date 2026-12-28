@@ -44,7 +44,7 @@ func VerifiedID(ctx context.Context) (string, bool) {
 //
 // Register it on routes receiving webhook deliveries (typically Routes.Bare or
 // Routes.API so CSRF middleware does not reject external senders), before any
-// route middleware that consumes the body. Under Laravel for Go v0.3's default
+// route middleware that consumes the body. Under Laravel for Go v0.7's default
 // global stack, [go.laravel.com/middleware.SpoofMethods] rewrites POST requests
 // carrying X-HTTP-Method-Override, a _method query parameter, or a _method form
 // field in application/x-www-form-urlencoded or multipart/form-data bodies
@@ -81,11 +81,11 @@ func New(verifier *webhooks.Verifier) *VerifyWebhook {
 // bytes. A zero cap permits only an empty body. A negative cap causes the
 // middleware to fail closed with 500 Internal Server Error.
 //
-// Laravel for Go v0.3 applies Limits.Body (2 MiB default) to non-multipart
-// requests and Limits.Uploads (16 MiB default) to multipart requests before or
-// while the body is read. If you raise bytes above those defaults, raise the
-// route's matching Limits field so the framework does not reject the request
-// first.
+// Laravel for Go v0.7 applies Limits.Body (2 MiB default) when a middleware or
+// handler reads r.Body directly, including multipart bodies (Limits.Uploads
+// applies only when Laravel reads the request as a form). If you raise bytes
+// above that default, raise the route's Limits.Body field so the framework does
+// not reject the request first.
 func (m *VerifyWebhook) WithMaxBodyBytes(bytes int64) *VerifyWebhook {
 	if m == nil {
 		return nil
